@@ -1712,6 +1712,10 @@ static int aw88166_request_firmware_file(struct aw88166 *aw88166)
 		fw_name = AW88166_ACF_FILE;
 
 	ret = request_firmware(&cont, fw_name, aw88166->aw_pa->dev);
+	if (ret && strcmp(fw_name, "aw883xx_acf.bin") != 0) {
+		fw_name = "aw883xx_acf.bin";
+		ret = request_firmware(&cont, fw_name, aw88166->aw_pa->dev);
+	}
 	if (ret) {
 		dev_err(aw88166->aw_pa->dev, "request [%s] failed!\n", fw_name);
 		return ret;
@@ -1932,9 +1936,17 @@ static const struct i2c_device_id aw88166_i2c_id[] = {
 };
 MODULE_DEVICE_TABLE(i2c, aw88166_i2c_id);
 
+
+static const struct of_device_id aw88166_of_match[] = {
+	{ .compatible = "awinic,aw88166" },
+	{ .compatible = "awinic,aw883xx_smartpa" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, aw88166_of_match);
 static struct i2c_driver aw88166_i2c_driver = {
 	.driver = {
 		.name = AW88166_I2C_NAME,
+		.of_match_table = of_match_ptr(aw88166_of_match),
 	},
 	.probe = aw88166_i2c_probe,
 	.id_table = aw88166_i2c_id,
