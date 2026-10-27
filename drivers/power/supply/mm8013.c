@@ -61,8 +61,10 @@ static int mm8013_checkdevice(struct mm8013_chip *chip)
 		battery_id = 2;
 	else if (val == BATID_101)
 		battery_id = 1;
-	else
-		return -EINVAL;
+	else {
+		dev_warn(&chip->client->dev, "unknown battery_id 0x%04x, proceeding with default (1)\n", val);
+		battery_id = 1;
+	}
 
 	dev_dbg(&chip->client->dev, "battery_id: %d\n", battery_id);
 
@@ -285,12 +287,15 @@ static int mm8013_probe(struct i2c_client *client)
 
 static const struct i2c_device_id mm8013_id_table[] = {
 	{ "mm8013" },
+	{ "mm8013c10" },
 	{}
 };
 MODULE_DEVICE_TABLE(i2c, mm8013_id_table);
 
 static const struct of_device_id mm8013_match_table[] = {
 	{ .compatible = "mitsumi,mm8013" },
+	{ .compatible = "mitsumi,mm8013c10" },
+	{ .compatible = "mm8013c10" },
 	{}
 };
 
