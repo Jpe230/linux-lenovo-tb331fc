@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config INPUT_HIMAX_V3_MMI
+	tristate "Himax HX83102 series SPI touchscreen (Lenovo TB128FU port)"
+	depends on SPI && INPUT
+	help
+	  This enables support for Himax HX83102 series TDDI touchscreens
+	  over SPI, ported from the Lenovo TB128FU (SM6225) downstream
+	  kernel driver (himax_v3_mmi).
+
+	  If unsure, say N.
+
+config TOUCHSCREEN_HIMAX_V3_MMI_INCELL
+	bool "HIMAX chipset in-cell function"
+	depends on INPUT_HIMAX_V3_MMI
+	default y
+	help
+	  This enables support for HIMAX CHIPSET of in-cell function.
+
+config INPUT_HIMAX_V3_MMI_IC_HX83102D
+	bool "HIMAX v3 chipset HX83102D function"
+	depends on INPUT_HIMAX_V3_MMI
+	default y
+	help
+	  This enables support for HIMAX v3 CHIPSET of HX83102D.
+
+config INPUT_TOUCHSCREEN_HIMAX_V3_MMI_0FLASH
+	bool "HIMAX zero flash support"
+	depends on INPUT_HIMAX_V3_MMI
+	default y
+	help
+	  Firmware is loaded from host on every boot instead of being
+	  stored in on-chip flash.
+
+config INPUT_HIMAX_V3_MMI_ENABLE_DOUBLE_TAP
+	bool "HIMAX double tap wakeup support"
+	depends on INPUT_HIMAX_V3_MMI
+	help
+	  Say Y here to enable double tap to wake gesture.

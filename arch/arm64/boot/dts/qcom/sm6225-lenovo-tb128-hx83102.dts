@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
+/*
+ * Lenovo TB128FU (SM6225) — BOE HX83102P (in-cell) device tree.
+ *
+ * Same board as sm6225-lenovo-tb128.dts, but the DSI panel is bound to
+ * the dedicated "boe,hx83102p-2k" entry in panel-himax-hx83102.c (which
+ * carries the vendor init sequence), instead of the NT36523W panel driver.
+ * The HX83102 is a TDDI: bringing the display-driver up is required for
+ * the himax touch controller (SPI) to be detected.
+ */
+
+/dts-v1/;
+
+#include "sm6225-lenovo-tb128.dts"
+
+/ {
+	aliases {
+		serial0 = &uart4;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+};
+
+&panel {
+	/delete-property/ compatible;
+	compatible = "boe,hx83102p-2k";
+	/delete-property/ reset-gpios;
+	enable-gpios = <&tlmm 82 GPIO_ACTIVE_HIGH>;
+	/delete-property/ vddio-supply;
+	/* no_labibb: only the 1.8V IO rail (L9) + internal boost */
+	pp1800-supply = <&pm6125_l9>;
+};
+
+/* GPIO72 is the TCPC LDO enable in the factory DT, not a 5V source. */
+&usb_p1_vbus {
+	status = "disabled";
+};
+
+&usb_con {
+	data-role = "device";
+	power-role = "sink";
+	/delete-property/ try-power-role;
+	/delete-property/ vbus-supply;
+	/delete-property/ source-pdos;
+	sink-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_USB_COMM)>;
+	op-sink-microwatt = <2500000>;
+};
+
+&tlmm {
+	usb_data_active: usb-data-active-state {
+		pins = "gpio112";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+};
+
+&usb {
+	pinctrl-names = "default";
+	pinctrl-0 = <&usb_data_active>;
+};
+
+&himax_ts {
+	touchscreen-inverted-x;
+	touchscreen-inverted-y;
+	/* RX, TX, keys, X, Y, contacts, XY reverse, edge IRQ (factory HX83102E). */
+	himax,touch_info = <48 32 0 1200 2000 10 0 1>;
+};

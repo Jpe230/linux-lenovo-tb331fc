@@ -1,0 +1,26 @@
+#!/bin/sh
+# Read-only diagnostic report; run as root after booting the GPU/Wi-Fi image.
+printf '\nKernel\n'
+uname -a
+printf '\nDRM nodes\n'
+ls -l /dev/dri 2>/dev/null
+printf '\nRemote processors\n'
+for p in /sys/class/remoteproc/remoteproc*; do
+    [ -d "$p" ] || continue
+    printf '%s: ' "$p"
+    for attr in name firmware state; do
+        printf '%s=' "$attr"
+        tr '\n' ' ' < "$p/$attr"
+    done
+    printf '\n'
+done
+printf '\nKernel modules\n'
+lsmod | grep -E 'ath10k|cfg80211|mac80211|qrtr|qcom_q6|qcom_pd|rmtfs'
+printf '\nNetwork devices\n'
+ip -brief link
+command -v rfkill >/dev/null && rfkill list
+command -v nmcli >/dev/null && nmcli device status
+printf '\nFirmware services\n'
+journalctl -b -u rmtfs -u tqftpserv --no-pager -n 100
+printf '\nGPU / WLAN kernel messages\n'
+dmesg | grep -Ei 'adreno|msm.*gpu|firmware|ath10k|remoteproc|qmi|qrtr|rmtfs' | tail -150
