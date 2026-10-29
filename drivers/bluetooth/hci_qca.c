@@ -1420,6 +1420,7 @@ static int qca_send_power_pulse(struct hci_uart *hu, bool on)
 	}
 
 	serdev_device_wait_until_sent(hu->serdev, timeout);
+	qca_set_speed(hu, QCA_INIT_SPEED);
 	hci_uart_set_flow_control(hu, false);
 
 	/* Give to controller time to boot/shutdown */
@@ -2584,6 +2585,9 @@ static int __maybe_unused qca_suspend(struct device *dev)
 	int ret = 0;
 	u8 cmd;
 	u32 wait_timeout = 0;
+
+	if (!hu->hdev || !test_bit(HCI_RUNNING, &hu->hdev->flags))
+		return 0;
 
 	set_bit(QCA_SUSPENDING, &qca->flags);
 
