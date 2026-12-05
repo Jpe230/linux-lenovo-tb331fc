@@ -15,3 +15,4 @@ sm8650-hdk-display-card-dtbs	:= sm8650-hdk.dtb sm8650-hdk-display-card.dtbo
 
 dtb-$(CONFIG_ARCH_QCOM)	+= sm6225-lenovo-tb128-hx83102.dtb
 dtb-$(CONFIG_ARCH_QCOM)	+= sm6225-lenovo-tb331fc.dtb
+dtb-$(CONFIG_ARCH_QCOM)	+= sm6225-lenovo-tb331fc-hx83102j.dtb

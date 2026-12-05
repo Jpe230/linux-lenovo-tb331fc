@@ -2641,14 +2641,9 @@ void himax_mcu_write_sram_0f(const struct firmware *fw_entry, uint8_t *addr, int
 			g_core_fp.fp_register_write(tmp_addr,  total_size_temp % max_bus_size, tmp_data, 0);
 		}
 
-		/*I("[log]write %d time end!\n", i);*/
-		address = ((i+1) * max_bus_size);
-		tmp_addr[0] = addr[0] + (uint8_t) ((address) & 0x00FF);
-
-		if (tmp_addr[0] <  addr[0])
-			tmp_addr[1] = addr[1] + (uint8_t) ((address>>8) & 0x00FF) + 1;
-		else
-			tmp_addr[1] = addr[1] + (uint8_t) ((address>>8) & 0x00FF);
+		/* Advance full 32-bit SRAM address (needed for >64KB ISRAM on HX83102J). */
+		address = ((i + 1) * max_bus_size);
+		put_unaligned_le32(get_unaligned_le32(addr) + address, tmp_addr);
 
 		udelay(100);
 	}
@@ -2676,12 +2671,24 @@ static int himax_zf_table(const struct firmware *fw, u32 *table)
 	u32 addr, size, offset;
 	int i, count;
 	const u8 *entry;
+	bool found_map = false;
 
 	*table = HX64K;
 	if (fw->size < 16)
 		return -EINVAL;
-	if (!memchr_inv(fw->data, 0, 8) && fw->data[0x0e] == 0x87)
-		*table += HX1K;
+	/* Check 1K Himax map header for ZF info table entry (type 0x0a00, magic 0x87) */
+	if (!memchr_inv(fw->data, 0, 8) && fw->data[0x0e] == 0x87) {
+		for (i = 0; i < 0x3c0 && i + 16 <= fw->size; i += 16) {
+			if (fw->data[i + 14] == 0x87 &&
+			    get_unaligned_le32(fw->data + i) == 0x00000a00) {
+				*table = get_unaligned_le32(fw->data + i + 4);
+				found_map = true;
+				break;
+			}
+		}
+		if (!found_map)
+			*table += HX1K;
+	}
 	if (fw->size < *table + 16)
 		return -EINVAL;
 	count = fw->data[*table + 12];
@@ -2693,9 +2700,7 @@ static int himax_zf_table(const struct firmware *fw, u32 *table)
 		addr = get_unaligned_le32(entry);
 		size = get_unaligned_le32(entry + 4);
 		offset = get_unaligned_le32(entry + 8);
-		/* The SRAM writer increments only the low 16 address bits. */
 		if (!size || (addr & 3) || (size & 3) ||
-		    size > HX64K - (addr & 0xffff) ||
 		    offset > fw->size || size > fw->size - offset) {
 			E("%s: invalid partition %d\n", __func__, i);
 			return -EINVAL;
@@ -2758,8 +2763,14 @@ static int hx_parse_bin_cfg_data(const struct firmware *fw,
 		base = min(base, addr);
 		end = max(end, addr + size);
 	}
-	if (base == U32_MAX || end <= base || end - base > HX_32K_SZ)
+	if (base == U32_MAX || end <= base)
 		return -EINVAL;
+	/* Sparse DSRAM layouts (e.g. HX83102J spanning >32KB) are written per-partition. */
+	if (end - base > HX_32K_SZ) {
+		I("%s: sparse DSRAM=%08X..%08X (%u bytes), using per-partition writes\n",
+		  __func__, base, end, end - base);
+		return 0;
+	}
 	cfg_sz = ALIGN(end - base, 16);
 	if (cfg_sz > HX64K - (base & 0xffff))
 		return -EINVAL;
@@ -3030,10 +3041,10 @@ int himax_zf_part_info(const struct firmware *fw_entry)
 	cfg_sz = hx_parse_bin_cfg_data(fw_entry, zf_info_arr, FW_buf, sram_min, &ovl_sidx);
 #endif
 	I("Now cfg_sz=%d\n", cfg_sz);
-	if (cfg_sz <= 0 || cfg_sz > HX_32K_SZ) {
+	if (cfg_sz < 0 || cfg_sz > HX_32K_SZ) {
 		ret = cfg_sz < 0 ? cfg_sz : -EINVAL;
 		goto END_FUNC;
-	} else {
+	} else if (cfg_sz > 0) {
 		cfg_crc_sw = g_core_fp.fp_Calculate_CRC_with_AP(FW_buf, 0, cfg_sz);
 		I("Now cfg_crc_sw=%X\n", cfg_crc_sw);
 	}
@@ -3055,21 +3066,42 @@ int himax_zf_part_info(const struct firmware *fw_entry)
 		} else
 			I("%s, HW CRC PASS\n", __func__);
 
-		I("Now sram_min[0]=0x%02X,[1]=0x%02X,[2]=0x%02X,[3]=0x%02X\n", sram_min[0], sram_min[1], sram_min[2], sram_min[3]);
-		do {
-			ret = g_core_fp.fp_register_write(sram_min, cfg_sz, FW_buf, 0);
-			if (ret < 0)
-				goto END_FUNC;
-			cfg_crc_hw = g_core_fp.fp_check_CRC(sram_min, cfg_sz);
-			if (cfg_crc_hw != cfg_crc_sw)
-				E("Config CRC FAIL, HW CRC = %X,SW CRC = %X, retry = %d\n", cfg_crc_hw, cfg_crc_sw, retry);
-			else
-				I("Config CRC Pass\n");
+		if (cfg_sz > 0) {
+			I("Now sram_min[0]=0x%02X,[1]=0x%02X,[2]=0x%02X,[3]=0x%02X\n", sram_min[0], sram_min[1], sram_min[2], sram_min[3]);
+			do {
+				ret = g_core_fp.fp_register_write(sram_min, cfg_sz, FW_buf, 0);
+				if (ret < 0)
+					goto END_FUNC;
+				cfg_crc_hw = g_core_fp.fp_check_CRC(sram_min, cfg_sz);
+				if (cfg_crc_hw != cfg_crc_sw)
+					E("Config CRC FAIL, HW CRC = %X,SW CRC = %X, retry = %d\n", cfg_crc_hw, cfg_crc_sw, retry);
+				else
+					I("Config CRC Pass\n");
 
-		} while (cfg_crc_hw != cfg_crc_sw && retry-- > 0);
-		if (cfg_crc_hw != cfg_crc_sw) {
-			ret = -EIO;
-			goto END_FUNC;
+			} while (cfg_crc_hw != cfg_crc_sw && retry-- > 0);
+			if (cfg_crc_hw != cfg_crc_sw) {
+				ret = -EIO;
+				goto END_FUNC;
+			}
+		} else {
+			int p_idx;
+			for (p_idx = 1; p_idx < part_num; p_idx++) {
+				if ((zf_info_arr[p_idx].cfg_addr >> 16) != 0x1000)
+					continue;
+				if (himax_sram_write_crc_check(fw_entry,
+						zf_info_arr[p_idx].sram_addr,
+						zf_info_arr[p_idx].fw_addr,
+						zf_info_arr[p_idx].write_size) != 0) {
+					E("Part %d (%08X, %uB) HW CRC FAIL\n",
+					  p_idx, zf_info_arr[p_idx].cfg_addr,
+					  zf_info_arr[p_idx].write_size);
+					ret = -EIO;
+					goto END_FUNC;
+				}
+				I("Part %d (%08X, %uB) HW CRC PASS\n",
+				  p_idx, zf_info_arr[p_idx].cfg_addr,
+				  zf_info_arr[p_idx].write_size);
+			}
 		}
 #if defined(HX83102D)
 		if (alg_idx) {
@@ -3085,6 +3117,11 @@ int himax_zf_part_info(const struct firmware *fw_entry)
 
 #ifdef HX_CODE_OVERLAY
 #if defined(HX83102D)
+		/* Skip overlay handshake if firmware has no overlay sections (e.g. HX83102J). */
+		if (!ovl_idx || !memchr_inv(ovl_idx, 0, ovl_section_num)) {
+			I("%s: no overlay sections in firmware, skipping overlay\n", __func__);
+			goto END_FUNC;
+		}
 		/* ovl_idx[0] - sorting */
 		/* ovl_idx[1] - gesture */
 		/* ovl_idx[2] - border  */

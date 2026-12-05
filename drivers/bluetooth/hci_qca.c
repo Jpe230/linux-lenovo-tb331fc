@@ -1393,6 +1393,8 @@ static inline void host_set_baudrate(struct hci_uart *hu, unsigned int speed)
 		hci_uart_set_baudrate(hu, speed);
 }
 
+static int qca_set_speed(struct hci_uart *hu, enum qca_speed_type speed_type);
+
 static int qca_send_power_pulse(struct hci_uart *hu, bool on)
 {
 	int ret;

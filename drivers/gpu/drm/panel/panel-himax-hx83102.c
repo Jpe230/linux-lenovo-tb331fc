@@ -24,6 +24,7 @@
 #include <drm/display/drm_dsc_helper.h>
 
 #include "p255_inx_init.h"
+#include "p255_hx83102j_init.h"
 
 /*
  * The Novatek touch controller on this tablet is only brought into
@@ -101,6 +102,7 @@ struct hx83102_panel_desc {
 	bool has_dcs_backlight;
 	bool inverted_dbv;
 	bool has_dsc;
+	bool has_nvt_touch;
 
 	int (*init)(struct hx83102 *ctx);
 };
@@ -1032,19 +1034,21 @@ static int hx83102_enable(struct drm_panel *panel)
 	if (ctx->desc->has_dsc) {
 		int i;
 
-		/* The touch driver may probe after this panel; wait for it so the
-		 * firmware download below can actually happen. */
-		if (&nvt_fw_ready != NULL) {
-			for (i = 0; i < 700 && !nvt_fw_ready; i++)
-				msleep(50);
-		}
+		if (ctx->desc->has_nvt_touch) {
+			/* The touch driver may probe after this panel; wait for it so the
+			 * firmware download below can actually happen. */
+			if (&nvt_fw_ready != NULL) {
+				for (i = 0; i < 700 && !nvt_fw_ready; i++)
+					msleep(50);
+			}
 
-		/*
-		 * Panel is still asleep (no 0x11/0x29 yet) -> the TDDI MCU reflash
-		 * cannot disturb displayed content.
-		 */
-		if (nvt_ts_panel_event)
-			nvt_ts_panel_event(true);
+			/*
+			 * Panel is still asleep (no 0x11/0x29 yet) -> the TDDI MCU reflash
+			 * cannot disturb displayed content.
+			 */
+			if (nvt_ts_panel_event)
+				nvt_ts_panel_event(true);
+		}
 
 		/*
 		 * Program the initial brightness *before* 0x11/0x29: the panel is
@@ -1073,7 +1077,7 @@ static int hx83102_disable(struct drm_panel *panel)
 
 	cancel_delayed_work_sync(&ctx->bl_work);
 
-	if (nvt_ts_panel_event)
+	if (ctx->desc->has_nvt_touch && nvt_ts_panel_event)
 		nvt_ts_panel_event(false);
 
 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
@@ -1475,7 +1479,61 @@ static const struct hx83102_panel_desc lenovo_p255_inx_desc = {
 	.has_dcs_backlight = false,
 	.inverted_dbv = true,
 	.has_dsc = true,
+	.has_nvt_touch = true,
 	.init = lenovo_p255_inx_init,
+};
+
+static int lenovo_p255_hx83102j_init(struct hx83102 *ctx)
+{
+	struct drm_dsc_picture_parameter_set pps;
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+	size_t pos = 0;
+	int ret;
+
+	ret = p255_inx_replay_range(ctx, p255_hx83102j_on_seq,
+				    sizeof(p255_hx83102j_on_seq), &pos, true);
+	if (ret)
+		return ret;
+
+	drm_dsc_pps_payload_pack(&pps, &ctx->dsc);
+	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
+	mipi_dsi_compression_mode_ext_multi(&dsi_ctx, true,
+					    MIPI_DSI_COMPRESSION_DSC, 0);
+	if (dsi_ctx.accum_err) {
+		dev_err(ctx->base.dev, "p255_hx83102j: PPS/compression failed: %d\n",
+			dsi_ctx.accum_err);
+		return dsi_ctx.accum_err;
+	}
+
+	return 0;
+}
+
+static const struct drm_display_mode lenovo_p255_hx83102j_mode = {
+	/* BOE HX83102J: 1445 x 2058 x 90 Hz (from stock dtbo_a entry #3) */
+	.clock = 267643,
+	.hdisplay = 1200,
+	.hsync_start = 1200 + 185,
+	.hsync_end = 1200 + 185 + 20,
+	.htotal = 1200 + 185 + 20 + 40,
+	.vdisplay = 1920,
+	.vsync_start = 1920 + 118,
+	.vsync_end = 1920 + 118 + 8,
+	.vtotal = 1920 + 118 + 8 + 12,
+	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+};
+
+static const struct hx83102_panel_desc lenovo_p255_hx83102j_desc = {
+	.modes = &lenovo_p255_hx83102j_mode,
+	.size = {
+		.width_mm = 147,
+		.height_mm = 235,
+	},
+	/* the LEDs are driven by a KTZ8866 on I2C, not by DCS 0x51 */
+	.has_dcs_backlight = false,
+	.inverted_dbv = true,
+	.has_dsc = true,
+	.has_nvt_touch = false,
+	.init = lenovo_p255_hx83102j_init,
 };
 
 static const struct of_device_id hx83102_of_match[] = {
@@ -1502,6 +1560,9 @@ static const struct of_device_id hx83102_of_match[] = {
 	},
 	{ .compatible = "lenovo,p255-inx",
 	  .data = &lenovo_p255_inx_desc
+	},
+	{ .compatible = "lenovo,p255-hx83102j",
+	  .data = &lenovo_p255_hx83102j_desc
 	},
 	{ /* sentinel */ }
 };

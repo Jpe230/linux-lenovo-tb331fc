@@ -1500,7 +1500,7 @@ static bool hx83102_chip_detect(void)
 		}
 		I("%s:Read driver IC ID = %X,%X,%X\n", __func__, tmp_data[3], tmp_data[2], tmp_data[1]); /*83,10,2X*/
 
-		if ((tmp_data[3] == 0x83) && (tmp_data[2] == 0x10) && ((tmp_data[1] == 0x2a) || (tmp_data[1] == 0x2b) || (tmp_data[1] == 0x2d) || (tmp_data[1] == 0x2e))) {
+		if ((tmp_data[3] == 0x83) && (tmp_data[2] == 0x10) && ((tmp_data[1] == 0x2a) || (tmp_data[1] == 0x2b) || (tmp_data[1] == 0x2d) || (tmp_data[1] == 0x2e) || (tmp_data[1] == 0x29))) {
 			if (tmp_data[1] == 0x2a) {
 				strscpy((*kp_private_ts)->chip_name, HX_83102A_SERIES_PWON, 30);
 				I("%s:detect IC HX83102A successfully\n", __func__);
@@ -1510,6 +1510,9 @@ static bool hx83102_chip_detect(void)
 			} else if (tmp_data[1] == 0x2d) {
 				strscpy((*kp_private_ts)->chip_name, HX_83102D_SERIES_PWON, 30);
 				I("%s:detect IC HX83102D successfully\n", __func__);
+			} else if (tmp_data[1] == 0x29) {
+				strscpy((*kp_private_ts)->chip_name, "HX83102J", 30);
+				I("%s:detect IC HX83102J successfully\n", __func__);
 			} else {
 				strscpy((*kp_private_ts)->chip_name, HX_83102E_SERIES_PWON, 30);
 				I("%s:detect IC HX83102E successfully\n", __func__);
