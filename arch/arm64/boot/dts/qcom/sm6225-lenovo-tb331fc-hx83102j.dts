@@ -2427,7 +2427,7 @@ opp-table {
 					reg = <0x00>;
 					pinctrl-names = "default";
 					pinctrl-0 = <0x7a 0x7b>;
-					rotation = <0xb4>;
+					rotation = <0x10e>;
 					enable-gpios = <0x28 0x52 0x00>;
 					pp1800-supply = <0x4c>;
 					backlight = <0x228>;
