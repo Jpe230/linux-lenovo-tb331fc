@@ -584,12 +584,14 @@
 					l16 {
 						regulator-min-microvolt = <0x1b7740>;
 						regulator-max-microvolt = <0x1b7740>;
+						regulator-allow-set-load;
 						phandle = <0x59>;
 					};
 
 					l17 {
 						regulator-min-microvolt = <0x13e5c0>;
 						regulator-max-microvolt = <0x13e5c0>;
+						regulator-allow-set-load;
 						phandle = <0xa8>;
 					};
 
@@ -625,6 +627,7 @@
 					l23 {
 						regulator-min-microvolt = <0x30d400>;
 						regulator-max-microvolt = <0x33e140>;
+						regulator-allow-set-load;
 						phandle = <0xa9>;
 					};
 
@@ -1978,7 +1981,8 @@
 			serial@4a8c000 {
 				compatible = "qcom,geni-uart";
 				reg = <0x00 0x4a8c000 0x00 0x4000>;
-				interrupts-extended = <0x01 0x00 0x14a 0x04 0x28 0x0b 0x02>;
+				/* The GPIO wake IRQ would remux the UART RX pin as GPIO. */
+				interrupts = <0x00 0x14a 0x04>;
 				clocks = <0x02 0x6f>;
 				clock-names = "se";
 				power-domains = <0x37 0x00>;
