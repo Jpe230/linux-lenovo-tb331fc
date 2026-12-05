@@ -2286,7 +2286,7 @@ int himax_parse_report_points(struct himax_ts_data *ts, int ts_path, int ts_stat
 
 			if (!ts->first_pressed) {
 				ts->first_pressed = 1;
-				I("S1@%d, %d\n", x, y);
+				D("S1@%d, %d\n", x, y);
 			}
 
 			ts->pre_finger_data[loop_i][0] = x;
@@ -2301,7 +2301,7 @@ int himax_parse_report_points(struct himax_ts_data *ts, int ts_path, int ts_stat
 
 			if (loop_i == 0 && ts->first_pressed == 1) {
 				ts->first_pressed = 2;
-				I("E1@%d, %d\n", ts->pre_finger_data[0][0], ts->pre_finger_data[0][1]);
+				D("E1@%d, %d\n", ts->pre_finger_data[0][0], ts->pre_finger_data[0][1]);
 			}
 		}
 	}
@@ -2739,7 +2739,7 @@ static void himax_finger_leave(struct himax_ts_data *ts)
 
 	if (ts->first_pressed == 1) {
 		ts->first_pressed = 2;
-		I("E1@%d, %d\n", ts->pre_finger_data[0][0], ts->pre_finger_data[0][1]);
+		D("E1@%d, %d\n", ts->pre_finger_data[0][0], ts->pre_finger_data[0][1]);
 	}
 
 	/*if (ts->debug_log_level & BIT(1)) */
