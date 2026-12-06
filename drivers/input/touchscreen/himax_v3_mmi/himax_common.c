@@ -4068,6 +4068,8 @@ START_RESUME:
 			g_core_fp.fp_register_read(pzf_op->addr_sts_chk, DATA_LEN_4, sts_buf, 0);
 		if (sts_buf[0] == 0x05) {
 			I("%s: TDDI SRAM still active (0x05), skipping zero-flash reload\n", __func__);
+			if (g_core_fp.fp_sense_on != NULL)
+				g_core_fp.fp_sense_on(0x01);
 		} else {
 			I("It will update fw after resume in zero flash mode!\n");
 			if (g_core_fp.fp_0f_operation_dirly != NULL) {
