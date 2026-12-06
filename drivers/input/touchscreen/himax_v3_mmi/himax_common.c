@@ -1350,7 +1350,7 @@ update_retry:
 #ifdef HX_RST_PIN_FUNC
 	g_core_fp.fp_ic_reset(true, false);
 #else
-	g_core_fp.fp_sense_on(0x00);
+	g_core_fp.fp_sense_on(0x01);
 #endif
 	himax_int_enable(1);
 	return result;
@@ -1390,7 +1390,7 @@ static void himax_esd_hw_reset(void)
 	}
 	if (!private_ts->zf_alg_overlay) {
 		g_core_fp.fp_reload_disable(0);
-		g_core_fp.fp_sense_on(0x00);
+		g_core_fp.fp_sense_on(0x01);
 	}
 	himax_report_all_leave_event(private_ts);
 	himax_int_enable(1);
@@ -4085,7 +4085,7 @@ START_RESUME:
 				if (g_core_fp.fp_reload_disable != NULL)
 					g_core_fp.fp_reload_disable(0);
 				if (g_core_fp.fp_sense_on != NULL)
-					g_core_fp.fp_sense_on(0x00);
+					g_core_fp.fp_sense_on(0x01);
 			}
 		}
 	}
