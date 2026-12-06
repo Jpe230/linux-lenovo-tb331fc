@@ -1256,7 +1256,7 @@ static const struct power_supply_desc bq256xx_power_supply_desc = {
 	.property_is_writeable = bq256xx_property_is_writeable,
 };
 
-static struct power_supply_desc bq256xx_battery_desc = {
+static struct power_supply_desc bq256xx_battery_desc __maybe_unused = {
 	.name			= "bq256xx-battery",
 	.type			= POWER_SUPPLY_TYPE_BATTERY,
 	.get_property		= bq256xx_get_battery_property,
@@ -1547,19 +1547,14 @@ static int bq256xx_power_supply_init(struct bq256xx_device *bq,
 		return PTR_ERR(bq->charger);
 	}
 
-	bq->battery = devm_power_supply_register(bq->dev,
-						      &bq256xx_battery_desc,
-						      psy_cfg);
-	if (IS_ERR(bq->battery)) {
-		dev_err(dev, "power supply register battery failed\n");
-		return PTR_ERR(bq->battery);
-	}
 	return 0;
 }
 
 static int bq256xx_hw_init(struct bq256xx_device *bq)
 {
-	struct power_supply_battery_info *bat_info;
+	struct power_supply_battery_info fallback_bat_info = { };
+	struct power_supply_battery_info *bat_info = NULL;
+	bool has_bat_info = false;
 	int wd_reg_val = BQ256XX_WATCHDOG_DIS;
 	int ret = 0;
 	int i;
@@ -1586,6 +1581,7 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
 
 	if (ret) {
 		dev_warn(bq->dev, "battery info missing, default values will be applied\n");
+		bat_info = &fallback_bat_info;
 
 		bat_info->constant_charge_current_max_ua =
 				bq->chip_info->bq256xx_def_ichg;
@@ -1605,6 +1601,7 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
 		bq->init_data.vbatreg_max =
 				bq->chip_info->bq256xx_max_vbatreg;
 	} else {
+		has_bat_info = true;
 		bq->init_data.ichg_max =
 			bat_info->constant_charge_current_max_ua;
 
@@ -1614,41 +1611,43 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
 
 	ret = bq->chip_info->bq256xx_set_vindpm(bq, bq->init_data.vindpm);
 	if (ret)
-		return ret;
+		goto out_put_bat_info;
 
 	ret = bq->chip_info->bq256xx_set_iindpm(bq, bq->init_data.iindpm);
 	if (ret)
-		return ret;
+		goto out_put_bat_info;
 
 	ret = bq->chip_info->bq256xx_set_ichg(bq,
 				bq->chip_info->bq256xx_def_ichg);
 	if (ret)
-		return ret;
+		goto out_put_bat_info;
 
 	ret = bq->chip_info->bq256xx_set_iprechg(bq,
 				bat_info->precharge_current_ua);
 	if (ret)
-		return ret;
+		goto out_put_bat_info;
 
 	ret = bq->chip_info->bq256xx_set_vbatreg(bq,
 				bq->chip_info->bq256xx_def_vbatreg);
 	if (ret)
-		return ret;
+		goto out_put_bat_info;
 
 	ret = bq->chip_info->bq256xx_set_iterm(bq,
 				bat_info->charge_term_current_ua);
 	if (ret)
-		return ret;
+		goto out_put_bat_info;
 
 	if (bq->chip_info->bq256xx_set_ts_ignore) {
 		ret = bq->chip_info->bq256xx_set_ts_ignore(bq, bq->init_data.ts_ignore);
 		if (ret)
-			return ret;
+			goto out_put_bat_info;
 	}
 
-	power_supply_put_battery_info(bq->charger, bat_info);
+out_put_bat_info:
+	if (has_bat_info)
+		power_supply_put_battery_info(bq->charger, bat_info);
 
-	return 0;
+	return ret;
 }
 
 static int bq256xx_parse_dt(struct bq256xx_device *bq,

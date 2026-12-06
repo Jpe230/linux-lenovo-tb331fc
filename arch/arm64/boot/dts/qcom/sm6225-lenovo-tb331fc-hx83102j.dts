@@ -490,18 +490,24 @@
 					compatible = "qcom,rpm-pm6125-regulators";
 
 					s6 {
-						regulator-min-microvolt = <0x61a80>;
+						regulator-min-microvolt = <0x14a140>;
 						regulator-max-microvolt = <0x15a6f8>;
+						regulator-always-on;
+						regulator-boot-on;
 					};
 
 					s7 {
-						regulator-min-microvolt = <0x17f0e8>;
+						regulator-min-microvolt = <0x1f20c0>;
 						regulator-max-microvolt = <0x1f20c0>;
+						regulator-always-on;
+						regulator-boot-on;
 					};
 
 					s8 {
-						regulator-min-microvolt = <0x102ca0>;
+						regulator-min-microvolt = <0x113640>;
 						regulator-max-microvolt = <0x11da50>;
+						regulator-always-on;
+						regulator-boot-on;
 					};
 
 					l1 {
@@ -554,13 +560,13 @@
 					};
 
 					l11 {
-						regulator-min-microvolt = <0x19f0a0>;
+						regulator-min-microvolt = <0x1b7740>;
 						regulator-max-microvolt = <0x1dc130>;
 						phandle = <0x42>;
 					};
 
 					l12 {
-						regulator-min-microvolt = <0x18b820>;
+						regulator-min-microvolt = <0x1a0040>;
 						regulator-max-microvolt = <0x1e3660>;
 						phandle = <0x2e>;
 					};
@@ -576,7 +582,7 @@
 					};
 
 					l15 {
-						regulator-min-microvolt = <0x2932e0>;
+						regulator-min-microvolt = <0x2e89d0>;
 						regulator-max-microvolt = <0x3613c0>;
 						phandle = <0x2f>;
 					};
@@ -632,8 +638,10 @@
 					};
 
 					l24 {
-						regulator-min-microvolt = <0x2932e0>;
+						regulator-min-microvolt = <0x2d2a80>;
 						regulator-max-microvolt = <0x3613c0>;
+						regulator-always-on;
+						regulator-boot-on;
 						phandle = <0x41>;
 					};
 				};
@@ -862,7 +870,7 @@
 				pins = "gpio6\0gpio7";
 				function = "qup2";
 				drive-strength = <0x02>;
-				bias-pull-up;
+				bias-disable;
 				phandle = <0x52>;
 			};
 
@@ -1207,6 +1215,34 @@
 			#gpio-cells = <0x02>;
 			gpio-ranges = <0x2a 0x00 0x00 0x13>;
 			phandle = <0x2a>;
+
+			lpi_i2s1_active: lpi-i2s1-active-state {
+				phandle = <0x242>;
+
+				sck-pins {
+					pins = "gpio6";
+					function = "i2s1_clk";
+					bias-disable;
+					drive-strength = <0x08>;
+					output-high;
+				};
+
+				ws-pins {
+					pins = "gpio7";
+					function = "i2s1_ws";
+					bias-disable;
+					drive-strength = <0x08>;
+					output-high;
+				};
+
+				data-pins {
+					pins = "gpio8", "gpio9";
+					function = "i2s1_data";
+					bias-disable;
+					drive-strength = <0x08>;
+					output-high;
+				};
+			};
 		};
 
 		clock-controller@1400000 {
@@ -1781,6 +1817,7 @@
 					vdd-supply = <0x4c>;
 					report_type = <0x01>;
 					panel = <0x4d>;
+					himax,follow-panel;
 					touchscreen-inverted-x;
 					touchscreen-inverted-y;
 				};
@@ -1840,9 +1877,12 @@
 					interrupt-parent = <0x28>;
 					interrupts = <0x67 0x08>;
 					sound-channel = <0x03>;
+					awinic,audio-channel = <0x03>;
+					sound-name-prefix = "Spk3";
 					#sound-dai-cells = <0x00>;
 					firmware-name = "aw883xx_acf.bin";
 					status = "okay";
+					phandle = <0x247>;
 				};
 
 				speaker@35 {
@@ -1852,9 +1892,12 @@
 					interrupt-parent = <0x28>;
 					interrupts = <0x41 0x08>;
 					sound-channel = <0x02>;
+					awinic,audio-channel = <0x02>;
+					sound-name-prefix = "Spk2";
 					#sound-dai-cells = <0x00>;
 					firmware-name = "aw883xx_acf.bin";
 					status = "okay";
+					phandle = <0x246>;
 				};
 
 				typec-switch@42 {
@@ -1886,6 +1929,7 @@
 				reg = <0x00 0x4a88000 0x00 0x4000>;
 				clock-names = "se";
 				clocks = <0x02 0x6d>;
+				clock-frequency = <400000>;
 				pinctrl-names = "default";
 				pinctrl-0 = <0x52>;
 				interrupts = <0x00 0x149 0x04>;
@@ -1909,9 +1953,12 @@
 					interrupt-parent = <0x28>;
 					interrupts = <0x61 0x08>;
 					sound-channel = <0x01>;
+					awinic,audio-channel = <0x01>;
+					sound-name-prefix = "Spk1";
 					#sound-dai-cells = <0x00>;
 					firmware-name = "aw883xx_acf.bin";
 					status = "okay";
+					phandle = <0x245>;
 				};
 
 				speaker@35 {
@@ -1921,9 +1968,21 @@
 					interrupt-parent = <0x28>;
 					interrupts = <0x66 0x08>;
 					sound-channel = <0x00>;
+					awinic,audio-channel = <0x00>;
+					sound-name-prefix = "Spk0";
 					#sound-dai-cells = <0x00>;
 					firmware-name = "aw883xx_acf.bin";
 					status = "okay";
+					phandle = <0x244>;
+				};
+
+				charger@6b {
+					compatible = "ti,bq25601d";
+					reg = <0x6b>;
+					interrupt-parent = <0x28>;
+					interrupts = <0x24 0x02>;
+					input-voltage-limit-microvolt = <4700000>;
+					input-current-limit-microamp = <2000000>;
 				};
 };
 
@@ -2002,6 +2061,7 @@
 					vddch0-supply = <0xa9>;
 					max-speed = <0x30d400>;
 					swctrl-gpios = <0x28 0x57 0x00>;
+					local-bd-address = [ a6 2c e6 fc 1f e0 ];
 				};
 			};
 
@@ -2189,6 +2249,8 @@
 			reg-names = "kgsl_3d0_reg_memory";
 			clocks = <0x67 0x0c 0x67 0x03 0x02 0x12 0x02 0x5a 0x67 0x06 0x67 0x09>;
 			clock-names = "core\0iface\0mem_iface\0alt_mem_iface\0gmu\0xo";
+			interconnects = <0x17 0x04 0x03 0x17 0x06 0x03>;
+			interconnect-names = "gfx-mem";
 			interrupts = <0x00 0xb1 0x04>;
 			iommus = <0x68 0x00>;
 			operating-points-v2 = <0x69>;
@@ -2212,124 +2274,122 @@
 				opp-320000000 {
 					opp-hz = <0x00 0x1312d000>;
 					required-opps = <0x18>;
+					opp-peak-kBps = <0x2162e0>;
 					opp-supported-hw = <0x1f>;
 				};
 
 				opp-465000000 {
 					opp-hz = <0x00 0x1bb75640>;
 					required-opps = <0x19>;
+					opp-peak-kBps = <0x2ee000>;
 					opp-supported-hw = <0x1f>;
 				};
 
 				opp-600000000 {
 					opp-hz = <0x00 0x23c34600>;
 					required-opps = <0x3a>;
+					opp-peak-kBps = <0x3e12a0>;
 					opp-supported-hw = <0x1f>;
 				};
 
 				opp-745000000 {
 					opp-hz = <0x00 0x2c67cc40>;
 					required-opps = <0x1a>;
+					opp-peak-kBps = <0x5294a0>;
 					opp-supported-hw = <0x0f>;
 				};
 
 				opp-785000000 {
-			interconnects = <0x17 0x04 0x03 0x17 0x06 0x03>;
-			interconnect-names = "gfx-mem";
 					opp-hz = <0x00 0x2eca2640>;
 					required-opps = <0x1a>;
+					opp-peak-kBps = <0x5294a0>;
 					opp-supported-hw = <0x0f>;
 				};
 
 				opp-820000000 {
 					opp-hz = <0x00 0x30e03500>;
 					required-opps = <0x6d>;
+					opp-peak-kBps = <0x5ee8e0>;
 					opp-supported-hw = <0x07>;
 				};
 
 				opp-900000000 {
 					opp-hz = <0x00 0x35a4e900>;
 					required-opps = <0x6e>;
+					opp-peak-kBps = <0x5ee8e0>;
 					opp-supported-hw = <0x07>;
 				};
 
 				opp-950000000 {
 					opp-hz = <0x00 0x389fd980>;
 					required-opps = <0x6f>;
+					opp-peak-kBps = <0x6e1b80>;
 					opp-supported-hw = <0x04>;
 				};
 
-					opp-peak-kBps = <0x2162e0>;
 				opp-980000000 {
 					opp-hz = <0x00 0x3a699d00>;
 					required-opps = <0x6f>;
+					opp-peak-kBps = <0x6e1b80>;
 					opp-supported-hw = <0x03>;
 				};
 
-					opp-peak-kBps = <0x2ee000>;
 				opp-1025000000 {
 					opp-hz = <0x00 0x3d184240>;
 					required-opps = <0x6e>;
+					opp-peak-kBps = <0x6e1b80>;
 					opp-supported-hw = <0x07>;
 				};
 
-					opp-peak-kBps = <0x3e12a0>;
 				opp-1114800000 {
 					opp-hz = <0x00 0x42727f80>;
 					required-opps = <0x6f>;
+					opp-peak-kBps = <0x6e1b80>;
 					opp-supported-hw = <0x03>;
 				};
 			};
-					opp-peak-kBps = <0x5294a0>;
 		};
 
 		gmu@596a000 {
 			compatible = "qcom,adreno-gmu-wrapper";
 			reg = <0x00 0x596a000 0x00 0x30000>;
 			reg-names = "gmu";
-					opp-peak-kBps = <0x5294a0>;
 			power-domains = <0x67 0x10 0x67 0x00>;
 			power-domain-names = "cx\0gx";
 			phandle = <0x6a>;
 		};
 
 		clock-controller@5990000 {
-					opp-peak-kBps = <0x5ee8e0>;
 			compatible = "qcom,sm6225-gpucc";
 			reg = <0x00 0x5990000 0x00 0x9000>;
 			clocks = <0x2b 0x00 0x02 0x57 0x02 0x58>;
 			#clock-cells = <0x01>;
 			#reset-cells = <0x01>;
 			#power-domain-cells = <0x01>;
-					opp-peak-kBps = <0x5ee8e0>;
 			phandle = <0x67>;
 		};
 
 		iommu@59a0000 {
 			compatible = "qcom,sm6225-smmu-v2\0qcom,adreno-smmu\0qcom,smmu-v2";
 			reg = <0x00 0x59a0000 0x00 0x10000>;
-					opp-peak-kBps = <0x6e1b80>;
 			#iommu-cells = <0x01>;
 			#global-interrupts = <0x02>;
 			interrupts = <0x00 0xa3 0x04 0x00 0xa7 0x04 0x00 0xa8 0x04 0x00 0xa9 0x04 0x00 0xaa 0x04 0x00 0xab 0x04 0x00 0xac 0x04 0x00 0xad 0x04 0x00 0xae 0x04>;
 			clocks = <0x67 0x03 0x02 0x5a 0x02 0x5b>;
 			clock-names = "ahb\0bus\0iface";
 			power-domains = <0x67 0x10>;
-					opp-peak-kBps = <0x6e1b80>;
 			phandle = <0x68>;
 		};
 
 		display-subsystem@5e00000 {
 			compatible = "qcom,sm6225-mdss";
 			reg = <0x00 0x5e00000 0x00 0x1000>;
-					opp-peak-kBps = <0x6e1b80>;
 			reg-names = "mdss";
 			power-domains = <0x70 0x00>;
 			clocks = <0x02 0x49 0x02 0x4c 0x70 0x09>;
 			interrupts = <0x00 0xba 0x04>;
 			interrupt-controller;
 			#interrupt-cells = <0x01>;
-					opp-peak-kBps = <0x6e1b80>;
 			interconnects = <0x71 0x01 0x03 0x17 0x06 0x03 0x17 0x00 0x03 0x39 0x10 0x03>;
 			interconnect-names = "mdp0-mem\0cpu-cfg";
 			iommus = <0x30 0x420 0x02 0x30 0x421 0x00>;
@@ -3155,72 +3215,42 @@ opp-table {
 				qcom,remote-pid = <0x02>;
 				mboxes = <0x24 0x08>;
 
-				apr {
-					compatible = "qcom,apr-v2";
-					qcom,glink-channels = "apr_audio_svc";
-					qcom,domain = <0x04>;
+				gpr {
+					compatible = "qcom,gpr";
+					qcom,glink-channels = "adsp_apps";
+					qcom,domain = <0x02>;
+					qcom,intents = <0x200 0x14>;
 					#address-cells = <0x01>;
 					#size-cells = <0x00>;
 
-					service@3 {
-						reg = <0x03>;
-						compatible = "qcom,q6core";
+					q6apm: service@1 {
+						compatible = "qcom,q6apm";
+						reg = <0x01>;
+						#sound-dai-cells = <0x00>;
 						qcom,protection-domain = "avs/audio\0msm/adsp/audio_pd";
-					};
+						phandle = <0x240>;
 
-					service@4 {
-						compatible = "qcom,q6afe";
-						reg = <0x04>;
-						qcom,protection-domain = "avs/audio\0msm/adsp/audio_pd";
-
-						dais {
-							compatible = "qcom,q6afe-dais";
-							#address-cells = <0x01>;
-							#size-cells = <0x00>;
-							#sound-dai-cells = <0x01>;
+						q6apmdai: dais {
+							compatible = "qcom,q6apm-dais";
+							iommus = <0x30 0x1c1 0x00>;
 						};
 
-						clock-controller {
-							compatible = "qcom,q6afe-clocks";
+						q6apmbedai: bedais {
+							compatible = "qcom,q6apm-lpass-dais";
+							#sound-dai-cells = <0x01>;
+							phandle = <0x241>;
+						};
+					};
+
+					q6prm: service@2 {
+						compatible = "qcom,q6prm";
+						reg = <0x02>;
+						qcom,protection-domain = "avs/audio\0msm/adsp/audio_pd";
+
+						q6prmcc: clock-controller {
+							compatible = "qcom,q6prm-lpass-clocks";
 							#clock-cells = <0x02>;
 							phandle = <0x29>;
-						};
-					};
-
-					service@7 {
-						compatible = "qcom,q6asm";
-						reg = <0x07>;
-						qcom,protection-domain = "avs/audio\0msm/adsp/audio_pd";
-
-						dais {
-							compatible = "qcom,q6asm-dais";
-							#address-cells = <0x01>;
-							#size-cells = <0x00>;
-							#sound-dai-cells = <0x01>;
-							iommus = <0x30 0x1c1 0x00>;
-
-							dai@0 {
-								reg = <0x00>;
-							};
-
-							dai@1 {
-								reg = <0x01>;
-							};
-
-							dai@2 {
-								reg = <0x02>;
-							};
-						};
-					};
-
-					service@8 {
-						compatible = "qcom,q6adm";
-						reg = <0x08>;
-						qcom,protection-domain = "avs/audio\0msm/adsp/audio_pd";
-
-						routing {
-							compatible = "qcom,q6adm-routing";
-							#sound-dai-cells = <0x00>;
 						};
 					};
 				};
@@ -3908,15 +3938,13 @@ opp-table {
 	};
 
 	regulator-0 {
-		regulator-always-on;
-		regulator-boot-on;
 		compatible = "regulator-fixed";
 		regulator-name = "vbus_p1";
 		regulator-min-microvolt = <0x4c4b40>;
 		regulator-max-microvolt = <0x4c4b40>;
 		gpio = <0x28 0x48 0x00>;
 		enable-active-high;
-		status = "okay";
+		status = "disabled";
 	};
 
 	bl_vddpos: regulator-bl-vddpos {
@@ -3935,6 +3963,29 @@ opp-table {
 		regulator-max-microvolt = <0x53ec60>;
 		regulator-always-on;
 		phandle = <0x227>;
+	};
+
+	sound {
+		compatible = "qcom,sm6225-sndcard";
+		model = "Lenovo-TB331FC";
+		pinctrl-names = "default";
+		pinctrl-0 = <0x242>;
+
+		pri-mi2s-playback-dai-link {
+			link-name = "Primary MI2S Playback";
+
+			cpu {
+				sound-dai = <0x241 0x10>;
+			};
+
+			platform {
+				sound-dai = <0x240>;
+			};
+
+			codec {
+				sound-dai = <0x244>, <0x245>, <0x246>, <0x247>;
+			};
+		};
 	};
 	abl-stubs {
 

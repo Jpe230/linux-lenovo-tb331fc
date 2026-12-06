@@ -362,6 +362,9 @@ struct himax_report_data {
 
 struct himax_ts_data {
 	struct touchscreen_properties touch_props;
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+	struct drm_panel_follower panel_follower;
+#endif
 	bool initialized;
 	bool suspended;
 	atomic_t resume_update_fail;

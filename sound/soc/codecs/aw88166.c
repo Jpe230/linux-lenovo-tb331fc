@@ -1848,11 +1848,14 @@ static void aw88166_parse_channel_dt(struct aw88166 *aw88166)
 {
 	struct aw_device *aw_dev = aw88166->aw_pa;
 	struct device_node *np = aw_dev->dev->of_node;
-	u32 channel_value;
+	u32 channel_value = AW88166_DEV_DEFAULT_CH;
 
-	of_property_read_u32(np, "awinic,audio-channel", &channel_value);
+	if (of_property_read_u32(np, "awinic,audio-channel", &channel_value))
+		of_property_read_u32(np, "sound-channel", &channel_value);
 	aw_dev->channel = channel_value;
 	aw88166->phase_sync = of_property_read_bool(np, "awinic,sync-flag");
+	dev_info(aw_dev->dev, "aw88166 chip_id=0x%04x channel=%u\n",
+		 aw_dev->chip_id, aw_dev->channel);
 }
 
 static int aw88166_init(struct aw88166 *aw88166, struct i2c_client *i2c, struct regmap *regmap)

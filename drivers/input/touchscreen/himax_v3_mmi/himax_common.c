@@ -3148,8 +3148,44 @@ void himax_ts_work(struct himax_ts_data *ts)
 
 	if (ts_status == HX_TS_GET_DATA_FAIL)
 		goto GET_TOUCH_FAIL;
-	else
-		goto END_FUNCTION;
+
+	/*
+	 * HX83102J TDDI scans at 180 Hz (~5.5 ms) internally, but short
+	 * active-low edge pulses on GPIO80 can be missed by msmgpio during
+	 * continuous touch. While a finger is down, poll the event stack at
+	 * ~180 Hz and break cleanly if empty for ~60 ms.
+	 */
+	if (ts_path == HX_REPORT_COORD && hx_touch_data) {
+		int empty_polls = 0, polls = 0;
+
+		while (hx_touch_data->finger_on && !READ_ONCE(ts->suspended) && polls++ < 25) {
+			uint8_t buf[128] = { 0 };
+			int i, non_zero = 0;
+
+			usleep_range(5200, 5600);
+			if (READ_ONCE(ts->suspended))
+				break;
+			if (g_core_fp.fp_read_event_stack(buf, hx_touch_data->touch_info_size)) {
+				for (i = 0; i < hx_touch_data->touch_info_size; i++) {
+					if (buf[i] != 0x00) {
+						non_zero = 1;
+						break;
+					}
+				}
+			}
+			if (non_zero) {
+				empty_polls = 0;
+				ts_status = himax_distribute_touch_data(buf, ts_path, HX_TS_NORMAL_END);
+				if (ts_status == HX_REPORT_DATA || ts_status == HX_TS_NORMAL_END) {
+					ts_status = himax_parse_report_data(ts, ts_path, ts_status);
+					himax_report_data(ts, ts_path, ts_status);
+				}
+			} else if (++empty_polls >= 6) {
+				break;
+			}
+		}
+	}
+	goto END_FUNCTION;
 
 GET_TOUCH_FAIL:
 	I("%s: Now reset the Touch chip.\n", __func__);
@@ -4025,22 +4061,31 @@ START_RESUME:
 #ifdef HX_SMART_WAKEUP
 	if (!ts->SMWP_enable) {
 #endif
-	I("It will update fw after resume in zero flash mode!\n");
-	if (g_core_fp.fp_0f_operation_dirly != NULL) {
-		result = g_core_fp.fp_0f_operation_dirly();
-		if (result) {
-			E("Something is wrong! Skip Update with zero flash!\n");
-#if defined(__HIMAX_HX83102D_MOD__)
-			atomic_set(&ts->resume_update_fail, 1);
-#endif
-			goto ESCAPE_0F_UPDATE;
+	{
+		uint8_t sts_buf[DATA_LEN_4] = {0};
+
+		if (g_core_fp.fp_register_read && pzf_op)
+			g_core_fp.fp_register_read(pzf_op->addr_sts_chk, DATA_LEN_4, sts_buf, 0);
+		if (sts_buf[0] == 0x05) {
+			I("%s: TDDI SRAM still active (0x05), skipping zero-flash reload\n", __func__);
+		} else {
+			I("It will update fw after resume in zero flash mode!\n");
+			if (g_core_fp.fp_0f_operation_dirly != NULL) {
+				result = g_core_fp.fp_0f_operation_dirly();
+				if (result) {
+					E("%s: zero-flash reload failed: %d\n", __func__, result);
+					ts->suspended = true;
+					atomic_set(&ts->suspend_mode, 1);
+					return result < 0 ? result : -EIO;
+				}
+			}
+			if (!ts->zf_alg_overlay) {
+				if (g_core_fp.fp_reload_disable != NULL)
+					g_core_fp.fp_reload_disable(0);
+				if (g_core_fp.fp_sense_on != NULL)
+					g_core_fp.fp_sense_on(0x00);
+			}
 		}
-	}
-	if (!ts->zf_alg_overlay) {
-		if (g_core_fp.fp_reload_disable != NULL)
-			g_core_fp.fp_reload_disable(0);
-		if (g_core_fp.fp_sense_on != NULL)
-			g_core_fp.fp_sense_on(0x00);
 	}
 #if defined(__HIMAX_HX83102D_MOD__)
 	g_core_fp.fp_register_read(pzf_op->addr_sts_chk, DATA_LEN_4, tmp_data, 0);
@@ -4062,12 +4107,9 @@ START_RESUME:
 #endif
 	himax_report_all_leave_event(ts);
 
-	if (g_core_fp.fp_sense_on != NULL)
+	if (g_core_fp.fp_resume_ic_action)
 		g_core_fp.fp_resume_ic_action();
 	himax_int_enable(1);
-#if defined(HX_ZERO_FLASH) && defined(HX_RESUME_SET_FW)
-ESCAPE_0F_UPDATE:
-#endif
 
 #ifdef HIMAX_PALM_SENSOR_EN
 CHECK_LAZY_SET_END:

@@ -881,9 +881,18 @@ int himax_ts_unregister_interrupt(void)
 	return ret;
 }
 
+static bool himax_follows_panel(struct device *dev)
+{
+	return IS_REACHABLE(CONFIG_DRM_PANEL) &&
+	       of_property_read_bool(dev->of_node, "himax,follow-panel");
+}
+
 static int himax_common_suspend(struct device *dev)
 {
 	struct himax_ts_data *ts = dev_get_drvdata(dev);
+
+	if (himax_follows_panel(dev))
+		return 0;
 
 	I("%s: enter\n", __func__);
 #ifdef CONFIG_DRM
@@ -912,6 +921,9 @@ static int himax_common_resume(struct device *dev)
 {
 	struct himax_ts_data *ts = dev_get_drvdata(dev);
 
+	if (himax_follows_panel(dev))
+		return 0;
+
 	I("%s: enter\n", __func__);
 #ifdef CONFIG_DRM
 	if (!ts->initialized) {
@@ -931,45 +943,58 @@ static int himax_common_resume(struct device *dev)
 	return 0;
 }
 
-#if defined(CONFIG_DRM)
-struct drm_panel *himax_active_panel;
-static int check_dt(struct device_node *np)
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+static void himax_panel_resume_retry_work(struct work_struct *work);
+static DECLARE_DELAYED_WORK(hx_panel_resume_retry, himax_panel_resume_retry_work);
+
+static void himax_panel_resume_retry_work(struct work_struct *work)
 {
-	int i;
-	int count;
-	struct device_node *node;
-	struct drm_panel *panel;
-
-	count = of_count_phandle_with_args(np, "panel", NULL);
-	if (count <= 0)
-		return 0;
-
-	for (i = 0; i < count; i++) {
-		node = of_parse_phandle(np, "panel", i);
-		panel = of_drm_find_panel(node);
-		of_node_put(node);
-		if (!IS_ERR(panel)) {
-			himax_active_panel = panel;
-			return 0;
-		}
-	}
-	if (node)
-		E("%s: %s not actived\n", __func__, node->name);
-	return -ENODEV;
+	if (!private_ts || !private_ts->suspended)
+		return;
+	I("%s: retrying TDDI touch resume after system wake\n", __func__);
+	himax_chip_common_resume(private_ts);
 }
 
-/*
- * Mainline port: vendor drm_panel_notifier / fb_notifier callbacks removed.
- * Suspend/resume is driven by dev_pm_ops instead.
- */
+static int himax_panel_prepared(struct drm_panel_follower *follower)
+{
+	cancel_delayed_work(&hx_panel_resume_retry);
+	/*
+	 * Defer zero-flash SRAM reload until after DSI video stream & panel
+	 * enable are active (matching cold-boot order so HX83102J DDIC/TP
+	 * sync stays in active 0x0D state instead of 0x1F).
+	 */
+	schedule_delayed_work(&hx_panel_resume_retry, msecs_to_jiffies(250));
+	return 0;
+}
 
+static int himax_panel_unpreparing(struct drm_panel_follower *follower)
+{
+	struct himax_ts_data *ts = container_of(follower, struct himax_ts_data,
+						    panel_follower);
+	int ret;
+
+	cancel_delayed_work_sync(&hx_panel_resume_retry);
+#ifdef HX_ZERO_FLASH
+	/* The panel will reset the shared controller after this callback. */
+	cancel_delayed_work_sync(&ts->work_0f_update);
+#endif
+	ret = himax_chip_common_suspend(ts);
+	if (ts->use_irq && !ts->irq_enabled)
+		synchronize_irq(ts->hx_irq);
+
+	return ret;
+}
+
+static const struct drm_panel_follower_funcs himax_panel_follower_funcs = {
+	.panel_prepared = himax_panel_prepared,
+	.panel_unpreparing = himax_panel_unpreparing,
+};
 #endif
 
 int himax_chip_common_probe(struct spi_device *spi)
 {
 	struct himax_ts_data *ts;
 	int ret = 0;
-	struct device_node *dp;
 
 	I("Enter %s\n", __func__);
 	if (spi->controller->flags & SPI_CONTROLLER_HALF_DUPLEX) {
@@ -977,18 +1002,19 @@ int himax_chip_common_probe(struct spi_device *spi)
 				"%s: Full duplex not supported by host\n", __func__);
 		return -EIO;
 	}
-#ifdef CONFIG_DRM
-	/*
-	 * Mainline port: the vendor DT gate ("the panel must already be a
-	 * registered drm_panel before the touch may probe") only feeds
-	 * himax_active_panel, which is never read anywhere. The TB128FU
-	 * display is brought up by simpledrm from the bootloader-written
-	 * simple-framebuffer, so panel-simple may never register a panel;
-	 * requiring one here leaves the touch stuck in -EPROBE_DEFER for
-	 * the whole boot. Probe regardless of panel presence.
-	 */
-	dp = spi->dev.of_node;
-	check_dt(dp);
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+	if (himax_follows_panel(&spi->dev)) {
+		struct device_node *node;
+		struct drm_panel *panel;
+
+		node = of_parse_phandle(spi->dev.of_node, "panel", 0);
+		if (!node)
+			return -EINVAL;
+		panel = of_drm_find_panel(node);
+		of_node_put(node);
+		if (IS_ERR(panel))
+			return PTR_ERR(panel);
+	}
 #endif
 	gBuffer = kzalloc(sizeof(uint8_t) * PACKET_MAX_SZ, GFP_KERNEL);
 	if (gBuffer == NULL) {
@@ -1016,10 +1042,26 @@ int himax_chip_common_probe(struct spi_device *spi)
 
 	ts->initialized = false;
 	ret = himax_chip_common_init();
-	if (ret < 0)
-		goto err_alloc_data_failed;
+	if (ret < 0) {
+		kfree(ts);
+		goto err_clear_drvdata;
+	}
+
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+	if (himax_follows_panel(&spi->dev)) {
+		ts->panel_follower.funcs = &himax_panel_follower_funcs;
+		ret = drm_panel_add_follower(&spi->dev, &ts->panel_follower);
+		if (ret) {
+			himax_chip_common_deinit();
+			goto err_clear_drvdata;
+		}
+	}
+#endif
 	return 0;
 
+err_clear_drvdata:
+	spi_set_drvdata(spi, NULL);
+	private_ts = NULL;
 err_alloc_data_failed:
 	kfree(gBuffer);
 err_alloc_gbuffer_failed:
@@ -1030,15 +1072,19 @@ static void himax_chip_common_remove(struct spi_device *spi)
 {
 	struct himax_ts_data *ts = spi_get_drvdata(spi);
 
-	if (g_hx_chip_inited)
-		himax_chip_common_deinit();
+#if IS_REACHABLE(CONFIG_DRM_PANEL)
+	if (himax_follows_panel(&spi->dev))
+		drm_panel_remove_follower(&ts->panel_follower);
+#endif
 
 #if defined(HX_USB_DETECT_GLOBAL)
 	if (ts->charger_notif.notifier_call)
 		power_supply_unreg_notifier(&ts->charger_notif);
 #endif
-	ts->spi = NULL;
-	/* spin_unlock_irq(&ts->spi_lock); */
+	if (g_hx_chip_inited)
+		himax_chip_common_deinit();
+
+	private_ts = NULL;
 	spi_set_drvdata(spi, NULL);
 	kfree(gBuffer);
 

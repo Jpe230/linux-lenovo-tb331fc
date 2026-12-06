@@ -3364,22 +3364,57 @@ END:
 	return err;
 }
 
+static u8 *hx_cached_fw_data;
+static size_t hx_cached_fw_size;
+
+static void himax_cache_fw(const struct firmware *fw_entry)
+{
+	u8 *buf;
+
+	if (!fw_entry || !fw_entry->data || !fw_entry->size)
+		return;
+	if (hx_cached_fw_data && hx_cached_fw_size == fw_entry->size)
+		return;
+
+	buf = kvmalloc(fw_entry->size, GFP_KERNEL);
+	if (!buf)
+		return;
+	memcpy(buf, fw_entry->data, fw_entry->size);
+	kvfree(hx_cached_fw_data);
+	hx_cached_fw_data = buf;
+	hx_cached_fw_size = fw_entry->size;
+	I("%s: cached %zu bytes of zero-flash FW in RAM\n", __func__, hx_cached_fw_size);
+}
+
 int himax_mcu_0f_operation_dirly(void)
 {
-	int err = NO_ERR, ret;
+	int err = NO_ERR, ret = -1;
 	const struct firmware *fw_entry = NULL;
+	struct firmware cached_fw;
+	bool need_release = false;
 
 	I("%s, Entering\n", __func__);
-	I("file name = %s\n", i_CTPM_firmware_name);
-	ret = request_firmware(&fw_entry, i_CTPM_firmware_name, private_ts->dev);
-	if (ret < 0) {
+	if (hx_cached_fw_data && hx_cached_fw_size) {
+		cached_fw.data = hx_cached_fw_data;
+		cached_fw.size = hx_cached_fw_size;
+		fw_entry = &cached_fw;
+		ret = 0;
+		I("%s: using RAM-cached FW (%zu bytes)\n", __func__, cached_fw.size);
+	} else {
+		I("file name = %s\n", i_CTPM_firmware_name);
+		ret = request_firmware(&fw_entry, i_CTPM_firmware_name, private_ts->dev);
+		if (ret < 0) {
 #if defined(__EMBEDDED_FW__)
-		fw_entry = &g_embedded_fw;
-		I("%s: Couldn't find userspace FW, use embedded FW(size:%zu) instead.\n", __func__, g_embedded_fw.size);
+			fw_entry = &g_embedded_fw;
+			I("%s: Couldn't find userspace FW, use embedded FW(size:%zu) instead.\n", __func__, g_embedded_fw.size);
 #else
-		E("%s, fail in line%d error code=%d,file maybe fail\n", __func__, __LINE__, ret);
-		return ret;
+			E("%s, fail in line%d error code=%d,file maybe fail\n", __func__, __LINE__, ret);
+			return ret;
 #endif
+		} else {
+			need_release = true;
+			himax_cache_fw(fw_entry);
+		}
 	}
 
 	himax_int_enable(0);
@@ -3387,6 +3422,8 @@ int himax_mcu_0f_operation_dirly(void)
 	if (g_f_0f_updat == 1) {
 		I("%s:[Warning]Other thread is updating now!\n", __func__);
 		err = -1;
+		if (need_release)
+			release_firmware(fw_entry);
 		goto END;
 	} else {
 		I("%s:Entering Update Flow!\n", __func__);
@@ -3396,7 +3433,7 @@ int himax_mcu_0f_operation_dirly(void)
 	private_ts->zf_alg_overlay = false;
 	private_ts->zf_update_result = 0;
 	g_core_fp.fp_firmware_update_0f(fw_entry);
-	if (ret >= 0)
+	if (need_release)
 		release_firmware(fw_entry);
 
 	err = private_ts->zf_update_result;
@@ -3422,6 +3459,22 @@ void himax_mcu_0f_operation(struct work_struct *work)
 		E("%s, fail in line%d error code=%d,file maybe fail\n", __func__, __LINE__, err);
 		goto END;
 #endif
+	} else {
+		himax_cache_fw(fw_entry);
+	}
+
+	{
+		uint8_t state[4] = {0};
+		uint8_t addr[4] = {0xA8, 0x00, 0x00, 0x90};
+		g_core_fp.fp_register_read(addr, 4, state, 0);
+		if (state[0] == 0x05) {
+			I("%s: TDDI SRAM already active (0x05), skipping reset/reload\n", __func__);
+			if (err >= 0)
+				release_firmware(fw_entry);
+			g_core_fp.fp_sense_on(0x01);
+			himax_int_enable(1);
+			goto END;
+		}
 	}
 
 	if (g_f_0f_updat == 1) {

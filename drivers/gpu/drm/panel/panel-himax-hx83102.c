@@ -1048,22 +1048,22 @@ static int hx83102_enable(struct drm_panel *panel)
 			 */
 			if (nvt_ts_panel_event)
 				nvt_ts_panel_event(true);
+
+			/*
+			 * Program the initial brightness *before* 0x11/0x29: the panel is
+			 * still asleep, so the DCS 0x51 cannot collide with the video
+			 * stream (it did when it was written after 0x29).
+			 */
+			if (ctx->backlight)
+				hx83102_bl_write(ctx,
+						 backlight_get_brightness(ctx->backlight));
+
+			mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);   /* 0x11 */
+			mipi_dsi_msleep(&dsi_ctx, 120);
+			mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);    /* 0x29 */
+			if (dsi_ctx.accum_err)
+				return dsi_ctx.accum_err;
 		}
-
-		/*
-		 * Program the initial brightness *before* 0x11/0x29: the panel is
-		 * still asleep, so the DCS 0x51 cannot collide with the video
-		 * stream (it did when it was written after 0x29).
-		 */
-		if (ctx->backlight)
-			hx83102_bl_write(ctx,
-					 backlight_get_brightness(ctx->backlight));
-
-		mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);   /* 0x11 */
-		mipi_dsi_msleep(&dsi_ctx, 120);
-		mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);    /* 0x29 */
-		if (dsi_ctx.accum_err)
-			return dsi_ctx.accum_err;
 	}
 
 	return 0;
@@ -1075,7 +1075,8 @@ static int hx83102_disable(struct drm_panel *panel)
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
 
-	cancel_delayed_work_sync(&ctx->bl_work);
+	if (ctx->desc->has_dcs_backlight)
+		cancel_delayed_work_sync(&ctx->bl_work);
 
 	if (ctx->desc->has_nvt_touch && nvt_ts_panel_event)
 		nvt_ts_panel_event(false);
@@ -1096,17 +1097,17 @@ static int hx83102_unprepare(struct drm_panel *panel)
 {
 	struct hx83102 *ctx = panel_to_hx83102(panel);
 
-	gpiod_set_value(ctx->enable_gpio, 0);
-	usleep_range(1000, 2000);
-
 	/*
-	 * TB331FC rails stay on: the Novatek TDDI shares the panel's 1V8 rail and
-	 * loses its firmware whenever it is power cycled, and reloading that
-	 * firmware over SPI disturbs the display engine (content-dependent
-	 * stripes).  Keeping the rails up across modesets keeps the touch
-	 * controller alive, which removes the need for any reload.
-	 * The panel itself is still reset + re-initialised in prepare().
+	 * On HX83102J TDDI, keep enable_gpio HIGH during sleep (0x28/0x10
+	 * already put the panel into low-power Sleep-In mode) so the DDIC
+	 * retains its touch-scan timing registers and zero-flash touch SRAM
+	 * across DPMS and deep sleep.
 	 */
+	if (ctx->desc->has_nvt_touch) {
+		gpiod_set_value(ctx->enable_gpio, 0);
+		usleep_range(1000, 2000);
+	}
+
 	ctx->rails_kept_on = true;
 
 	return 0;
@@ -1117,6 +1118,24 @@ static int hx83102_prepare(struct drm_panel *panel)
 	struct hx83102 *ctx = panel_to_hx83102(panel);
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
+
+	if (ctx->rails_kept_on && !ctx->desc->has_nvt_touch) {
+		/*
+		 * Waking HX83102J from DCS Sleep-In (0x10) with rails & reset
+		 * kept high: re-program DSC PPS and exit sleep without a hard
+		 * reset so touch-scan timing and SRAM stay intact.
+		 */
+		struct drm_dsc_picture_parameter_set pps;
+
+		drm_dsc_pps_payload_pack(&pps, &ctx->dsc);
+		mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
+		mipi_dsi_compression_mode_ext_multi(&dsi_ctx, true,
+						    MIPI_DSI_COMPRESSION_DSC, 0);
+		mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
+		mipi_dsi_msleep(&dsi_ctx, 120);
+		mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+		return dsi_ctx.accum_err;
+	}
 
 	gpiod_set_value(ctx->enable_gpio, 0);
 	usleep_range(1000, 1500);
@@ -1149,11 +1168,11 @@ static int hx83102_prepare(struct drm_panel *panel)
 	usleep_range(1000, 2000);
 
 	gpiod_set_value(ctx->enable_gpio, 1);
-	usleep_range(1000, 2000);
+	msleep(10);
 	gpiod_set_value(ctx->enable_gpio, 0);
-	usleep_range(1000, 2000);
+	msleep(10);
 	gpiod_set_value(ctx->enable_gpio, 1);
-	usleep_range(6000, 10000);
+	msleep(15);
 
 	/* The touch controller shares the panel's 1V8 rail and loses its firmware
 	 * whenever the panel is unprepared.  Re-initialise it here: after the reset
@@ -1387,6 +1406,9 @@ static int p255_inx_replay_range(struct hx83102 *ctx, const u8 *buf, size_t n,
 
 		switch (dtype) {
 		case 0x39:
+			ret = mipi_dsi_dcs_write_buffer(dsi, p, len);
+			break;
+		case 0x29:
 			ret = mipi_dsi_generic_write(dsi, p, len);
 			break;
 		case 0x15:
